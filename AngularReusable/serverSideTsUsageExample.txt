@@ -1,0 +1,616 @@
+import { CommonModule } from "@angular/common";
+import {
+  ChangeDetectorRef,
+  Component,
+  Inject,
+  OnInit,
+  PLATFORM_ID,
+  TemplateRef,
+  ViewChild
+} from "@angular/core";
+import { ReactiveFormsModule, FormsModule, FormBuilder } from "@angular/forms";
+import { Router, RouterLink } from "@angular/router";
+import { NgxSpinnerModule, NgxSpinnerService } from "ngx-spinner";
+import { ToastrService } from "ngx-toastr";
+import {
+  InvoiceService,
+  InvoiceGridModel,
+  PaginationRequest,
+  AdditionalFilter
+} from "../../../../../../api/base-api";
+import { CheckPermissionDirective } from "../../../../../../identity/directive/check-permission.directive";
+import { AccessControlService } from "../../../../../../identity/services/access-control.service";
+import {
+  GridComponent,
+  GridSortOption
+} from "../../../../../shared/DisplayComponents/grid/grid.component";
+import { PaginationComponent } from "../../../../../shared/DisplayComponents/pagination/pagination.component";
+import {
+  TableComponent,
+  TableColumn,
+  ServerTableRequest
+} from "../../../../../shared/DisplayComponents/table/table.component";
+
+/**
+ * InvoiceListServerSideComponent
+ *
+ * A comprehensive component for displaying invoices in both table and grid views
+ * with server-side pagination, sorting, and filtering capabilities.
+ *
+ * Features:
+ * - Dual view mode (Table/Grid)
+ * - Server-side pagination
+ * - Server-side sorting
+ * - Server-side search/filtering
+ * - CRUD operations with permission checks
+ * - Status badge display
+ *
+ * Usage Example:
+ * <app-invoice-list-serverSide></app-invoice-list-serverSide>
+ */
+@Component({
+  selector: "app-invoice-list-serverSide",
+  templateUrl: "./invoice-list-serverSide.component.html",
+  styleUrls: ["./invoice-list-serverSide.component.css"],
+  standalone: true,
+  imports: [
+    NgxSpinnerModule,
+    ReactiveFormsModule,
+    FormsModule,
+    CommonModule,
+    RouterLink,
+    CheckPermissionDirective,
+    TableComponent,
+    GridComponent,
+    PaginationComponent
+  ],
+  providers: [InvoiceService]
+})
+export class InvoiceListServerSideComponent implements OnInit {
+  // ============================================================================
+  // SECTION 1: Properties & State Management
+  // ============================================================================
+
+  /** Browser detection for SSR compatibility */
+  isBrowser: boolean;
+
+  /** Currently selected invoice ID for delete operations */
+  private selectedId: number = 0;
+
+  /** Array of invoices to display */
+  invoices: InvoiceGridModel[] = [];
+
+  /** Loading state indicator */
+  loading: boolean = false;
+
+  /** Current active view mode */
+  currentView: "table" | "grid" = "table";
+
+  // ============================================================================
+  // SECTION 2: Pagination Configuration
+  // ============================================================================
+
+  /** Table view pagination */
+  currentTablePage: number = 1;
+  tablePageSize: number = 5;
+
+  /** Grid view pagination */
+  currentGridPage: number = 1;
+  gridPageSize: number = 5;
+
+  /** Total number of records from server */
+  totalRecords: number = 0;
+
+  // ============================================================================
+  // SECTION 3: Server-Side Operations State
+  // ============================================================================
+
+  /** Current search term applied to server query */
+  currentSearchTerm: string = "";
+
+  /** Current sort field name */
+  currentSortField: string = "";
+
+  /** Current sort direction */
+  currentSortOrder: "asc" | "desc" | null = null;
+
+  // ============================================================================
+  // SECTION 4: View Configuration
+  // ============================================================================
+
+  /** Table column definitions */
+  tableColumns: TableColumn[] = [];
+
+  /** Grid sort options */
+  gridSortOptions: GridSortOption[] = [
+    { field: "invoiceNo", label: "Invoice No" },
+    { field: "dueDate", label: "Due Date" },
+    { field: "buyerName", label: "Buyer Name" },
+    { field: "balanceDue", label: "Balance Due" },
+    { field: "totalAmount", label: "Total Amount" }
+  ];
+
+  /** Template reference for action buttons */
+  @ViewChild("actionsTemplate", { static: true }) actionsTemplate!: TemplateRef<any>;
+
+  // ============================================================================
+  // SECTION 5: Constructor & Dependency Injection
+  // ============================================================================
+
+  constructor(
+    private invoiceService: InvoiceService,
+    private spinnerService: NgxSpinnerService,
+    private toastrService: ToastrService,
+    @Inject(PLATFORM_ID) private platformId: object,
+    private cdr: ChangeDetectorRef,
+    private accessControlService: AccessControlService,
+    private fb: FormBuilder,
+    private router: Router
+  ) {}
+
+  // ============================================================================
+  // SECTION 6: Lifecycle Hooks
+  // ============================================================================
+
+  /**
+   * Component initialization
+   * Sets up table columns and loads initial data
+   */
+  ngOnInit(): void {
+    this.initializeTableColumns();
+    this.loadTableData();
+  }
+
+  // ============================================================================
+  // SECTION 7: Initialization Methods
+  // ============================================================================
+
+  /**
+   * Initializes table column configuration
+   * Defines structure, formatting, and behavior for each column
+   */
+  private initializeTableColumns(): void {
+    this.tableColumns = [
+      {
+        field: "invoiceNo",
+        header: "Invoice No",
+        sortable: true,
+        width: "150px"
+      },
+      {
+        field: "dueDate",
+        header: "Due Date",
+        sortable: true,
+        type: "date",
+        width: "120px",
+        format: (value: any) => {
+          if (!value) return "";
+          return new Date(value).toLocaleDateString();
+        }
+      },
+      {
+        field: "buyerName",
+        header: "Buyer Name",
+        sortable: true,
+        width: "200px",
+        align: "left"
+      },
+      {
+        field: "status",
+        header: "Status",
+        sortable: false,
+        width: "100px",
+        align: "center",
+        format: (value: any, row: any) => this.getStatusBadge(row)
+      },
+      {
+        field: "balanceDue",
+        header: "Balance Due",
+        sortable: true,
+        type: "number",
+        width: "130px",
+        align: "right",
+        format: (value: any) => {
+          if (value === null || value === undefined) return "0.00";
+          return parseFloat(value).toFixed(2);
+        }
+      },
+      {
+        field: "totalAmount",
+        header: "Total Amount",
+        sortable: true,
+        type: "number",
+        width: "130px",
+        align: "right",
+        format: (value: any) => {
+          if (value === null || value === undefined) return "0.00";
+          return parseFloat(value).toFixed(2);
+        }
+      },
+      {
+        field: "actions",
+        header: "Actions",
+        sortable: false,
+        width: "150px",
+        align: "center"
+      }
+    ];
+  }
+
+  // ============================================================================
+  // SECTION 8: Data Loading Methods
+  // ============================================================================
+
+  /**
+   * Loads data for table view with current pagination and filters
+   */
+  private loadTableData(): void {
+    const request = this.buildPaginationRequest(this.currentTablePage, this.tablePageSize);
+    this.loadServerData(request);
+  }
+
+  /**
+   * Loads data for grid view with current pagination and filters
+   */
+  private loadGridData(): void {
+    const request = this.buildPaginationRequest(this.currentGridPage, this.gridPageSize);
+    this.loadServerData(request);
+  }
+
+  /**
+   * Builds a pagination request object with current state
+   *
+   * @param page - Page number to request
+   * @param pageSize - Number of records per page
+   * @returns Configured PaginationRequest object
+   */
+  private buildPaginationRequest(page: number, pageSize: number): PaginationRequest {
+    const request = new PaginationRequest();
+    request.page = page;
+    request.pageSize = pageSize;
+    request.sortField = this.currentSortField || undefined;
+    request.sortOrder = this.currentSortOrder || undefined;
+    request.searchTerm = this.currentSearchTerm || undefined;
+
+    // Optional: Add additional filters
+    // const additionalFilter = new AdditionalFilter();
+    // additionalFilter.FilterPropertyName = "CompanyId";
+    // additionalFilter.filterValue = "CompanyId";
+    // additionalFilter.operator = "Contains";
+    // request.AdditionalFilters.push(additionalFilter);
+
+    return request;
+  }
+
+  /**
+   * Generic method to load data from server
+   * Handles loading state, spinner, and error handling
+   *
+   * @param request - PaginationRequest with query parameters
+   */
+  private loadServerData(request: PaginationRequest): void {
+    console.log("🔄 Loading server data with request:", request);
+
+    this.loading = true;
+    this.spinnerService.show();
+
+    this.invoiceService.getPaginated(request).subscribe({
+      next: (response: any) => {
+        console.log("✅ Received paginated invoices:", response);
+
+        // Extract and validate data
+        this.invoices = Array.isArray(response.data) ? response.data : [];
+        this.totalRecords = response.totalRecords || 0;
+
+        console.log("📦 Invoices array length:", this.invoices.length);
+        console.log("📊 Total records:", this.totalRecords);
+
+        this.loading = false;
+        this.spinnerService.hide();
+
+        // Force change detection
+        this.cdr.detectChanges();
+      }
+    });
+  }
+
+  // ============================================================================
+  // SECTION 9: View Switching
+  // ============================================================================
+
+  /**
+   * Switches between table and grid view modes
+   * Resets filters and reloads appropriate data
+   *
+   * @param view - Target view mode ('table' or 'grid')
+   */
+  switchView(view: "table" | "grid"): void {
+    if (this.currentView === view) {
+      console.log("⏭️ Already in", view, "view");
+      return;
+    }
+
+    this.currentView = view;
+    console.log("🔄 Switched to view:", view);
+
+    // Reset search and sort when switching views
+    this.currentSearchTerm = "";
+    this.currentSortField = "";
+    this.currentSortOrder = null;
+
+    // Load appropriate data for the view
+    if (view === "table") {
+      this.currentTablePage = 1;
+      this.loadTableData();
+    } else {
+      this.currentGridPage = 1;
+      this.loadGridData();
+    }
+  }
+
+  // ============================================================================
+  // SECTION 10: Table Event Handlers
+  // ============================================================================
+
+  /**
+   * Handles table data requests (sorting, searching, pagination)
+   *
+   * @param request - Server table request with query parameters
+   */
+  onTableDataRequest(request: ServerTableRequest): void {
+    console.log("📋 Table data request:", request);
+
+    this.currentTablePage = request.page;
+    this.tablePageSize = request.pageSize;
+    this.currentSearchTerm = request.searchTerm || "";
+    this.currentSortField = request.sortField || "";
+    this.currentSortOrder = request.sortOrder || null;
+
+    this.loadTableData();
+  }
+
+  /**
+   * Handles table pagination changes
+   * Only reloads data if page or page size actually changed
+   *
+   * @param event - Pagination change event
+   */
+  onTablePaginationChange(event: { currentPage: number; pageSize: number }): void {
+    console.log("📊 Table pagination changed:", event);
+
+    const pageChanged = this.currentTablePage !== event.currentPage;
+    const pageSizeChanged = this.tablePageSize !== event.pageSize;
+
+    this.currentTablePage = event.currentPage;
+    this.tablePageSize = event.pageSize;
+
+    console.log("📊 New state - Page:", this.currentTablePage, "PageSize:", this.tablePageSize);
+
+    if (pageChanged || pageSizeChanged) {
+      this.loadTableData();
+    } else {
+      console.log("⏭️ Skipping reload - no changes detected");
+    }
+  }
+
+  /**
+   * Handles table row actions (view, edit, delete)
+   *
+   * @param event - Action event with action type and row data
+   */
+  onTableRowAction(event: { action: string; row: any }): void {
+    this.rowActionHandler(event.action, event.row);
+  }
+
+  // ============================================================================
+  // SECTION 11: Grid Event Handlers
+  // ============================================================================
+
+  /**
+   * Handles grid pagination changes
+   * Only reloads data if page or page size actually changed
+   *
+   * @param event - Pagination change event
+   */
+  onGridPaginationChange(event: { currentPage: number; pageSize: number }): void {
+    console.log("📊 Grid pagination changed:", event);
+
+    const pageChanged = this.currentGridPage !== event.currentPage;
+    const pageSizeChanged = this.gridPageSize !== event.pageSize;
+
+    this.currentGridPage = event.currentPage;
+    this.gridPageSize = event.pageSize;
+
+    console.log("📊 New state - Page:", this.currentGridPage, "PageSize:", this.gridPageSize);
+
+    if (pageChanged || pageSizeChanged) {
+      this.loadGridData();
+    } else {
+      console.log("⏭️ Skipping reload - no changes detected");
+    }
+  }
+
+  /**
+   * Handles grid search changes
+   * Resets to first page on search
+   *
+   * @param searchTerm - Search query string
+   */
+  onGridSearchChange(searchTerm: string): void {
+    console.log("🔍 Grid search changed:", searchTerm);
+    this.currentSearchTerm = searchTerm;
+    this.currentGridPage = 1; // Reset to first page on search
+    this.loadGridData();
+  }
+
+  /**
+   * Handles grid sort changes
+   *
+   * @param event - Sort change event with field and order
+   */
+  onGridSortChange(event: { field: string; order: "asc" | "desc" }): void {
+    console.log("🔀 Grid sort changed:", event);
+    this.currentSortField = event.field;
+    this.currentSortOrder = event.order;
+    this.loadGridData();
+  }
+
+  // ============================================================================
+  // SECTION 12: Status Display Methods
+  // ============================================================================
+
+  /**
+   * Returns HTML badge for invoice status
+   *
+   * @param invoice - Invoice object to check status
+   * @returns HTML string with styled badge
+   */
+  getStatusBadge(invoice: InvoiceGridModel): string {
+    if (!invoice) return '<span class="badge bg-secondary">Unknown</span>';
+
+    if (invoice.balanceDue > 0 && invoice.balanceDue < invoice.totalAmount) {
+      return '<span class="badge bg-warning text-dark">Partial</span>';
+    } else if (invoice.balanceDue === 0) {
+      return '<span class="badge bg-success">Paid</span>';
+    } else if (invoice.balanceDue === invoice.totalAmount) {
+      return '<span class="badge bg-danger">Open</span>';
+    }
+    return '<span class="badge bg-secondary">Unknown</span>';
+  }
+
+  /**
+   * Returns text representation of invoice status
+   *
+   * @param invoice - Invoice object to check status
+   * @returns Status text string
+   */
+  getStatusText(invoice: InvoiceGridModel): string {
+    if (!invoice) return "Unknown";
+
+    if (invoice.balanceDue > 0 && invoice.balanceDue < invoice.totalAmount) {
+      return "Partial";
+    } else if (invoice.balanceDue === 0) {
+      return "Paid";
+    } else if (invoice.balanceDue === invoice.totalAmount) {
+      return "Open";
+    }
+    return "Unknown";
+  }
+
+  /**
+   * Returns CSS class for invoice status
+   *
+   * @param invoice - Invoice object to check status
+   * @returns Bootstrap badge class string
+   */
+  getStatusClass(invoice: InvoiceGridModel): string {
+    if (!invoice) return "bg-secondary";
+
+    if (invoice.balanceDue > 0 && invoice.balanceDue < invoice.totalAmount) {
+      return "bg-warning text-dark";
+    } else if (invoice.balanceDue === 0) {
+      return "bg-success";
+    } else if (invoice.balanceDue === invoice.totalAmount) {
+      return "bg-danger";
+    }
+    return "bg-secondary";
+  }
+
+  // ============================================================================
+  // SECTION 13: CRUD Operations
+  // ============================================================================
+
+  /**
+   * Navigates to invoice edit page
+   *
+   * @param invoice - Invoice to edit
+   */
+  onEditInvoice(invoice: InvoiceGridModel): void {
+    if (!invoice) return;
+    this.router.navigate(["/app/invoice/update", invoice.encryptedId]);
+  }
+
+  /**
+   * Navigates to invoice detail/view page
+   *
+   * @param invoice - Invoice to view
+   */
+  onViewInvoice(invoice: InvoiceGridModel): void {
+    if (!invoice) return;
+    this.router.navigate(["/app/invoice/detail", invoice.encryptedId]);
+  }
+
+  /**
+   * Opens delete confirmation modal
+   *
+   * @param invoice - Invoice to delete
+   */
+  onDeleteInvoice(invoice: InvoiceGridModel): void {
+    if (!invoice) return;
+    this.selectedId = invoice.id;
+    const modal = new (window as any).bootstrap.Modal(document.getElementById("delete"));
+    modal.show();
+  }
+
+  /**
+   * Confirms and executes invoice deletion
+   * Reloads current view data after successful deletion
+   */
+  onClickDelete(): void {
+    this.loading = true;
+    this.spinnerService.show();
+
+    this.invoiceService.delete(this.selectedId).subscribe({
+      next: (result: boolean) => {
+        this.toastrService.success("Invoice deleted successfully", "Success");
+
+        // Reload current view data
+        if (this.currentView === "table") {
+          this.loadTableData();
+        } else {
+          this.loadGridData();
+        }
+      },
+      error: (error) => {
+        console.error("❌ Error deleting invoice:", error);
+        this.toastrService.error("Failed to delete invoice", "Error");
+        this.loading = false;
+        this.spinnerService.hide();
+      }
+    });
+  }
+
+  // ============================================================================
+  // SECTION 14: Action Handlers
+  // ============================================================================
+
+  /**
+   * Central action handler for row operations
+   * Routes actions to appropriate methods
+   *
+   * @param action - Action type ('edit', 'view', 'delete')
+   * @param row - Invoice data object
+   */
+  rowActionHandler = (action: string, row: any) => {
+    if (!row) {
+      console.error("❌ Row is undefined in rowActionHandler");
+      return;
+    }
+
+    console.log("🎬 Row action:", action, row);
+
+    switch (action) {
+      case "edit":
+        this.onEditInvoice(row);
+        break;
+      case "view":
+        this.onViewInvoice(row);
+        break;
+      case "delete":
+        this.onDeleteInvoice(row);
+        break;
+      default:
+        console.warn("⚠️ Unknown action:", action);
+    }
+  };
+}

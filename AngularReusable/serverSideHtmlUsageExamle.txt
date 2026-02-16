@@ -1,0 +1,391 @@
+<!-- ============================================================================
+     INVOICE LIST COMPONENT - SERVER SIDE TEMPLATE
+     
+     This template provides a dual-view interface (Table/Grid) for displaying
+     invoices with server-side pagination, sorting, and filtering.
+     
+     Features:
+     - Breadcrumb navigation
+     - Add new invoice button (with permission check)
+     - Table/Grid view toggle
+     - Server-side table with sorting and pagination
+     - Server-side grid with search, sort, and pagination
+     - Action buttons (View, Edit, Delete) with permissions
+     - Delete confirmation modal
+     - Loading spinner
+     
+     Usage Pattern:
+     Replace "Invoice" with your entity name throughout this template
+     Update breadcrumb paths and titles
+     Customize card fields in grid view
+     Adjust action buttons as needed
+============================================================================= -->
+
+<!-- ============================================================================
+     SECTION 1: PAGE WRAPPER
+============================================================================= -->
+<div class="page-wrapper d-flex flex-column justify-content-between">
+  <div class="content flex-fill">
+    <!-- ============================================================================
+         SECTION 2: BREADCRUMB & PAGE HEADER
+         
+         Contains:
+         - Page title and navigation breadcrumbs
+         - Add new record button
+         - Page collapse toggle
+    ============================================================================= -->
+    <div class="d-md-flex d-block align-items-center justify-content-between page-breadcrumb mb-3">
+      <!-- Left Side: Breadcrumb -->
+      <div class="my-auto mb-2">
+        <h2 class="mb-1">Accounting</h2>
+        <nav>
+          <ol class="breadcrumb mb-0">
+            <li class="breadcrumb-item">
+              <a>
+                <i class="ti ti-smart-home me-1"></i>
+                Dashboard
+              </a>
+            </li>
+            <li class="breadcrumb-item active" aria-current="page">Invoices</li>
+          </ol>
+        </nav>
+      </div>
+
+      <!-- Right Side: Action Buttons -->
+      <div class="d-flex my-xl-auto right-content align-items-center flex-wrap">
+        <!-- Add New Button -->
+        <div class="mb-2">
+          <a
+            routerLink="/app/invoice/create"
+            class="btn btn-primary d-flex align-items-center"
+            *appCheckPermission="{ feature: 'Invoice', action: 'Create' }">
+            <i class="ti ti-circle-plus me-2"></i>
+            Add Invoice
+          </a>
+        </div>
+      </div>
+    </div>
+    <!-- /Breadcrumb -->
+
+    <!-- ============================================================================
+         SECTION 3: MAIN CONTENT CARD
+    ============================================================================= -->
+    <div class="row">
+      <div class="col-lg-12">
+        <div class="card">
+          <!-- ============================================================================
+               SECTION 4: CARD HEADER WITH VIEW TOGGLE
+               
+               Toggle between Table and Grid views
+          ============================================================================= -->
+          <div class="card-header d-flex justify-content-between align-items-center">
+            <h5 class="card-title mb-0">Invoice List (Server-Side)</h5>
+
+            <!-- View Toggle Buttons -->
+            <div class="btn-group" role="group">
+              <button
+                type="button"
+                class="btn btn-sm"
+                [class.btn-primary]="currentView === 'table'"
+                [class.btn-outline-info]="currentView !== 'table'"
+                (click)="switchView('table')">
+                <i class="ri-table-line"></i>
+                Table
+              </button>
+              <button
+                type="button"
+                class="btn btn-sm"
+                [class.btn-primary]="currentView === 'grid'"
+                [class.btn-outline-info]="currentView !== 'grid'"
+                (click)="switchView('grid')">
+                <i class="ri-layout-grid-line"></i>
+                Grid
+              </button>
+            </div>
+          </div>
+
+          <!-- ============================================================================
+               SECTION 5: CARD BODY - TABLE & GRID VIEWS
+          ============================================================================= -->
+          <div class="card-body">
+            <!-- ============================================================================
+                 SECTION 6: TABLE VIEW
+                 
+                 Features:
+                 - Server-side data loading
+                 - Sortable columns
+                 - Search functionality
+                 - Custom action buttons
+                 - Pagination controls
+            ============================================================================= -->
+            <div *ngIf="currentView === 'table'">
+              <!-- Table Component -->
+              <app-table
+                [columns]="tableColumns"
+                [data]="invoices"
+                [totalRecords]="totalRecords"
+                [loading]="loading"
+                [currentPage]="currentTablePage"
+                [pageSize]="tablePageSize"
+                [serverSide]="true"
+                [actionsTemplate]="actionsTemplate"
+                (dataRequest)="onTableDataRequest($event)"
+                (rowAction)="onTableRowAction($event)"></app-table>
+
+              <!-- Table Pagination -->
+              <app-pagination
+                [totalRecords]="totalRecords"
+                [pageSize]="tablePageSize"
+                [currentPage]="currentTablePage"
+                [pageSizeOptions]="[5, 10, 25, 50, 100]"
+                [maxVisiblePages]="5"
+                [loading]="loading"
+                (pageChange)="onTablePaginationChange($event)"></app-pagination>
+            </div>
+
+            <!-- ============================================================================
+                 SECTION 7: GRID VIEW
+                 
+                 Features:
+                 - Card-based layout
+                 - Search functionality
+                 - Sort dropdown
+                 - Custom card template
+                 - Pagination controls
+            ============================================================================= -->
+            <div *ngIf="currentView === 'grid'">
+              <!-- Grid Component -->
+              <app-grid
+                [allData]="invoices"
+                [serverSide]="true"
+                [pageSize]="gridPageSize"
+                [currentPage]="currentGridPage"
+                [loading]="loading"
+                [gridColumns]="3"
+                [sortOptions]="gridSortOptions"
+                [animate]="true"
+                (searchChange)="onGridSearchChange($event)"
+                (sortChange)="onGridSortChange($event)">
+                <!-- ============================================================================
+                     SECTION 8: GRID CARD TEMPLATE
+                     
+                     Customize this section for your entity's display needs
+                     Replace invoice fields with your entity's properties
+                ============================================================================= -->
+                <ng-template #cardTemplate let-item let-index="index">
+                  <div class="card h-100 invoice-card">
+                    <!-- Card Body: Main Content -->
+                    <div class="card-body">
+                      <!-- Header: Title & Status Badge -->
+                      <div class="d-flex justify-content-between align-items-start mb-3">
+                        <h6 class="card-title mb-0">
+                          {{ item?.invoiceNo || "N/A" }}
+                        </h6>
+                        <span class="badge" [ngClass]="getStatusClass(item)">
+                          {{ getStatusText(item) }}
+                        </span>
+                      </div>
+
+                      <!-- Field 1: Buyer Name -->
+                      <p class="text-muted mb-2">
+                        <i class="ri-user-line me-1"></i>
+                        {{ item?.buyerName || "N/A" }}
+                      </p>
+
+                      <!-- Field 2: Due Date -->
+                      <p class="text-muted mb-2">
+                        <i class="ri-calendar-line me-1"></i>
+                        Due: {{ item?.dueDate ? (item.dueDate | date: "shortDate") : "N/A" }}
+                      </p>
+
+                      <!-- Financial Summary -->
+                      <div class="mt-3">
+                        <!-- Total Amount -->
+                        <div class="d-flex justify-content-between mb-2">
+                          <span>Total:</span>
+                          <strong>{{ item?.totalAmount || 0 | number: "1.2-2" }}</strong>
+                        </div>
+
+                        <!-- Balance Due -->
+                        <div class="d-flex justify-content-between">
+                          <span>Balance:</span>
+                          <strong class="text-danger">
+                            {{ item?.balanceDue || 0 | number: "1.2-2" }}
+                          </strong>
+                        </div>
+                      </div>
+                    </div>
+
+                    <!-- Card Footer: Action Buttons -->
+                    <div class="card-footer bg-light">
+                      <div class="d-flex justify-content-center gap-2">
+                        <ng-container
+                          *ngTemplateOutlet="
+                            actionsTemplate;
+                            context: {
+                              $implicit: item,
+                              row: item,
+                              rowAction: rowActionHandler
+                            }
+                          "></ng-container>
+                      </div>
+                    </div>
+                  </div>
+                </ng-template>
+              </app-grid>
+
+              <!-- Grid Pagination -->
+              <app-pagination
+                [totalRecords]="totalRecords"
+                [pageSize]="gridPageSize"
+                [currentPage]="currentGridPage"
+                [loading]="loading"
+                (pageChange)="onGridPaginationChange($event)"></app-pagination>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ============================================================================
+     SECTION 9: DELETE CONFIRMATION MODAL
+     
+     Bootstrap modal for confirming delete operations
+     Shows warning message and requires explicit confirmation
+============================================================================= -->
+<div class="modal fade" id="delete">
+  <div class="modal-dialog modal-dialog-centered modal-sm">
+    <div class="modal-content">
+      <div class="modal-body text-center">
+        <!-- Warning Icon -->
+        <span class="avatar avatar-xl bg-transparent-danger text-danger mb-3">
+          <i class="ti ti-trash-x fs-36"></i>
+        </span>
+
+        <!-- Modal Title -->
+        <h4 class="mb-1">Confirm Delete</h4>
+
+        <!-- Warning Message -->
+        <p class="mb-3">You want to delete this invoice, this cant be undone once you delete.</p>
+
+        <!-- Action Buttons -->
+        <div class="d-flex justify-content-center">
+          <!-- Cancel Button -->
+          <a class="btn btn-light me-3" data-bs-dismiss="modal">Cancel</a>
+
+          <!-- Confirm Delete Button (with permission check) -->
+          <a
+            class="btn btn-danger"
+            data-bs-dismiss="modal"
+            (click)="onClickDelete()"
+            *appCheckPermission="{ feature: 'Invoice', action: 'Delete' }">
+            Yes, Delete
+          </a>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ============================================================================
+     SECTION 10: LOADING SPINNER
+     
+     Full-screen spinner displayed during async operations
+     Uses ngx-spinner library
+============================================================================= -->
+<ngx-spinner
+  bdColor="rgba(0, 0, 0, 0.8)"
+  size="medium"
+  color="#fff"
+  type="ball-spin"
+  [fullScreen]="true">
+  <p style="color: white">Loading...</p>
+</ngx-spinner>
+
+<!-- ============================================================================
+     SECTION 11: ACTIONS TEMPLATE
+     
+     Reusable template for action buttons in both table and grid views
+     
+     Available Actions:
+     - View: Navigate to detail page (always visible with Update permission)
+     - Edit: Navigate to edit page (hidden if payment received)
+     - Delete: Delete record with confirmation (hidden if payment received)
+     
+     To customize:
+     - Add/remove buttons as needed
+     - Adjust permission checks
+     - Modify conditional display logic (*ngIf)
+============================================================================= -->
+<ng-template #actionsTemplate let-row let-rowAction="rowAction">
+  <!-- View Button (Info) -->
+  <button
+    *appCheckPermission="{ feature: 'Invoice', action: 'Update' }"
+    class="btn btn-sm btn-info me-1"
+    (click)="rowAction('view', row)"
+    title="View">
+    <i class="ti ti-eye"></i>
+  </button>
+
+  <!-- Conditional Actions: Only show if no payment received -->
+  <ng-container *ngIf="!row.receivedPayment">
+    <!-- Edit Button (Primary) -->
+    <button
+      *appCheckPermission="{ feature: 'Invoice', action: 'Update' }"
+      class="btn btn-sm btn-primary me-1"
+      (click)="rowAction('edit', row)"
+      title="Edit">
+      <i class="feather-edit"></i>
+    </button>
+
+    <!-- Delete Button (Danger) -->
+    <button
+      *appCheckPermission="{ feature: 'Invoice', action: 'Delete' }"
+      class="btn btn-sm btn-danger"
+      (click)="rowAction('delete', row)"
+      title="Delete">
+      <i class="feather-trash"></i>
+    </button>
+  </ng-container>
+</ng-template>
+
+<!-- ============================================================================
+     IMPLEMENTATION GUIDE FOR OTHER COMPONENTS:
+     
+     1. REPLACE ENTITY-SPECIFIC CONTENT:
+        - "Invoice" → Your entity name
+        - "invoices" → Your data array
+        - "invoiceNo" → Your identifier field
+        
+     2. UPDATE NAVIGATION PATHS:
+        - routerLink="/app/invoice/create" → Your create route
+        - Breadcrumb links and titles
+        
+     3. CUSTOMIZE TABLE COLUMNS:
+        - Update tableColumns array in component.ts
+        - Columns are automatically rendered
+        
+     4. CUSTOMIZE GRID CARDS:
+        - Modify the cardTemplate section (Section 8)
+        - Replace invoice-specific fields
+        - Adjust status logic if needed
+        
+     5. ADJUST PERMISSIONS:
+        - Update feature name in *appCheckPermission
+        - Keep action names: 'Create', 'Update', 'Delete'
+        
+     6. MODIFY ACTION BUTTONS:
+        - Edit actionsTemplate (Section 11)
+        - Add/remove buttons as needed
+        - Update conditional logic
+        
+     7. CUSTOMIZE DELETE MODAL:
+        - Update warning message
+        - Change modal title if needed
+        
+     8. UPDATE SORT OPTIONS:
+        - Modify gridSortOptions array in component.ts
+        - Match your entity's sortable fields
+============================================================================= -->
